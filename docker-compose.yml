@@ -1,0 +1,186 @@
+# Memora Travel — local development infrastructure.
+#
+# Phase 4 brings up ONLY the data backends (Redis Stack + PostgreSQL). The
+# application container is added in Phase 20. Start with:
+#
+#     docker compose up -d
+#     docker compose ps
+#
+# Both services expose health checks so `docker compose ps` shows (healthy)
+# once they are ready to accept connections.
+
+name: memora
+
+services:
+  # ---------------------------------------------------------------------------
+  # Redis Stack — backs all three memory layers:
+  #   * short-term checkpoints (RedisSaver)
+  #   * long-term vector search (RediSearch module)
+  #   * structured profile JSON (RedisJSON module)
+  # The redis-stack image bundles the Search and JSON modules and a RedisInsight
+  # UI on port 8001. Persistence (AOF) is enabled via REDIS_ARGS so module
+  # autoloading is left untouched (see infrastructure/redis/redis.conf).
+  # ---------------------------------------------------------------------------
+  redis:
+    image: redis/redis-stack:7.4.0-v3
+    container_name: memora-redis
+    restart: unless-stopped
+    environment:
+      # Enable append-only persistence; mirror of infrastructure/redis/redis.conf.
+      REDIS_ARGS: "--appendonly yes --save 60 1000"
+    ports:
+      - "6379:6379"   # Redis protocol
+      - "8001:8001"   # RedisInsight UI
+    volumes:
+      - redis-data:/data
+    networks:
+      - memora-net
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  # ---------------------------------------------------------------------------
+  # PostgreSQL — durable audit, users, trips, idempotency, consent.
+  # ---------------------------------------------------------------------------
+  postgres:
+    image: postgres:16-alpine
+    container_name: memora-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: memora
+      POSTGRES_PASSWORD: memora
+      POSTGRES_DB: memora
+      # Fail fast if the data dir is misconfigured rather than silently re-init.
+      PGDATA: /var/lib/postgresql/data/pgdata
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./infrastructure/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    networks:
+      - memora-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U memora -d memora"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  # ---------------------------------------------------------------------------
+  # Memora API — the FastAPI application (Phase 20). Runs offline by default
+  # (mock LLM + deterministic embeddings); set real provider env vars to switch.
+  # ---------------------------------------------------------------------------
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: memora-api:latest
+    container_name: memora-api
+    restart: unless-stopped
+    depends_on:
+      redis:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    environment:
+      APP_ENV: development
+      REDIS_URL: redis://redis:6379
+      POSTGRES_URL: postgresql+asyncpg://memora:memora@postgres:5432/memora
+      # Providers default to offline mock/deterministic. Override from the host
+      # environment (or a .env file next to this compose file) to run real
+      # Claude + local Hugging Face embeddings — no compose edit needed:
+      #   LLM_PROVIDER=anthropic LLM_MODEL=claude-opus-4-8 LLM_API_KEY=sk-ant-...
+      #   EMBEDDING_PROVIDER=fastembed EMBEDDING_MODEL=intfloat/multilingual-e5-large
+      #   EMBEDDING_DIMENSION=1024
+      LLM_PROVIDER: ${LLM_PROVIDER:-mock}
+      LLM_MODEL: ${LLM_MODEL:-mock-model}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MAX_TOKENS: ${LLM_MAX_TOKENS:-4096}
+      EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-deterministic}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-deterministic-fake}
+      EMBEDDING_DIMENSION: ${EMBEDDING_DIMENSION:-256}
+      EMBEDDING_QUERY_PREFIX: "${EMBEDDING_QUERY_PREFIX:-query: }"
+      # fastembed caches model weights here; the named volume persists them.
+      EMBEDDING_CACHE_DIR: /models
+      OTEL_ENABLED: "true"
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318/v1/traces
+    ports:
+      - "8000:8000"
+    volumes:
+      - model-cache:/models
+    networks:
+      - memora-net
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/health/live').status==200 else 1)\""]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  # ---------------------------------------------------------------------------
+  # Prometheus — scrapes the API /metrics endpoint.
+  # ---------------------------------------------------------------------------
+  prometheus:
+    image: prom/prometheus:v3.1.0
+    container_name: memora-prometheus
+    restart: unless-stopped
+    volumes:
+      - ./infrastructure/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "9090:9090"
+    networks:
+      - memora-net
+
+  # ---------------------------------------------------------------------------
+  # Grafana — dashboards over Prometheus.
+  # ---------------------------------------------------------------------------
+  grafana:
+    image: grafana/grafana:11.4.0
+    container_name: memora-grafana
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+    volumes:
+      - ./infrastructure/grafana/datasource.yml:/etc/grafana/provisioning/datasources/datasource.yml:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "3000:3000"
+    networks:
+      - memora-net
+
+  # ---------------------------------------------------------------------------
+  # OpenTelemetry Collector — receives traces from the API.
+  # ---------------------------------------------------------------------------
+  otel-collector:
+    image: otel/opentelemetry-collector:0.116.1
+    container_name: memora-otel
+    restart: unless-stopped
+    command: ["--config=/etc/otel/collector.yaml"]
+    volumes:
+      - ./infrastructure/otel/collector.yaml:/etc/otel/collector.yaml:ro
+    ports:
+      - "4317:4317"
+      - "4318:4318"
+    networks:
+      - memora-net
+
+# Named volumes keep data across `docker compose down` (without -v).
+volumes:
+  redis-data:
+    name: memora-redis-data
+  postgres-data:
+    name: memora-postgres-data
+  grafana-data:
+    name: memora-grafana-data
+  model-cache:
+    name: memora-model-cache
+
+# Isolated network so containers reach each other by service name.
+networks:
+  memora-net:
+    name: memora-net
+    driver: bridge

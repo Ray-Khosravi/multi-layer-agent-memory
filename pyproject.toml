@@ -1,0 +1,162 @@
+[project]
+name = "memora-travel"
+version = "0.1.0"
+description = "Production-oriented three-layer agent memory platform for AI travel assistance"
+requires-python = ">=3.12,<3.13"
+readme = "README.md"
+license = { text = "MIT" }
+
+dependencies = [
+    # --- Web framework ---
+    "fastapi>=0.137.0",
+    "uvicorn[standard]>=0.49.0",
+    # --- LangGraph workflow + checkpointing ---
+    "langgraph>=1.2.5",
+    "langchain-core>=1.4.7",
+    "langgraph-checkpoint-redis>=0.4.1",
+    # --- Anthropic (real Claude chat model) ---
+    "anthropic>=0.69.0",
+    # --- Redis (all three layers use Redis Stack) ---
+    # redisvl 0.20.1 requires redis>=5.0,<8.0 — pin to latest 7.x
+    "redis>=7.0.0,<8.0.0",
+    "redisvl>=0.20.1",
+    # --- Data validation and settings ---
+    "pydantic>=2.13.4",
+    "pydantic-settings>=2.14.1",
+    # --- PostgreSQL (audit, users, trips) ---
+    "sqlalchemy>=2.0.50",
+    "alembic>=1.18.4",
+    "asyncpg>=0.31.0",
+    # --- HTTP client (LLM/embedding provider calls) ---
+    "httpx>=0.28.1",
+    # --- Structured logging ---
+    "structlog>=26.1.0",
+    # --- Observability ---
+    "prometheus-client>=0.25.0",
+    "opentelemetry-api>=1.42.1",
+    "opentelemetry-sdk>=1.42.1",
+    "opentelemetry-instrumentation-fastapi>=0.63b1",
+    "opentelemetry-instrumentation-redis>=0.63b1",
+    "opentelemetry-instrumentation-sqlalchemy>=0.63b1",
+    "opentelemetry-exporter-otlp-proto-http>=1.42.1",
+    # --- Resilience ---
+    "tenacity>=9.1.4",
+    # --- Fast JSON serialization ---
+    "orjson>=3.11.9",
+    "fastembed>=0.8.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=9.1.0",
+    "pytest-asyncio>=1.4.0",
+    "pytest-cov>=7.1.0",
+    "testcontainers[redis,postgres]>=4.14.2",
+    "ruff>=0.15.17",
+    "mypy>=2.1.0",
+    # Type stubs
+    "types-redis>=4.6.0",
+]
+
+[tool.uv]
+# This is an application, not an installable library.
+# uv manages the virtualenv and lock file; no package build step.
+package = false
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+# ---------------------------------------------------------------------------
+# Ruff — linting and formatting
+# ---------------------------------------------------------------------------
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = [
+    "E",   # pycodestyle errors
+    "W",   # pycodestyle warnings
+    "F",   # pyflakes
+    "I",   # isort
+    "N",   # pep8-naming
+    "UP",  # pyupgrade
+    "B",   # flake8-bugbear
+    "C4",  # flake8-comprehensions
+    "RUF", # ruff-specific rules
+    "S",   # flake8-bandit (security)
+    "T20", # flake8-print (no bare print in production code)
+]
+ignore = [
+    "S101",  # assert statements allowed in tests
+    "S104",  # binding to all interfaces (needed for Docker)
+    "T201",  # print allowed in scripts and evaluation
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**/*.py" = ["S", "T20"]   # security and print rules relaxed in tests
+"scripts/**/*.py" = ["T20"]      # print allowed in CLI scripts
+"evaluation/**/*.py" = ["T20"]
+
+[tool.ruff.lint.isort]
+known-first-party = [
+    "core", "agent", "memory", "llm", "tools",
+    "persistence", "observability", "apps",
+]
+
+# ---------------------------------------------------------------------------
+# Mypy — static type checking
+# ---------------------------------------------------------------------------
+[tool.mypy]
+python_version = "3.12"
+strict = false
+warn_return_any = true
+warn_unused_configs = true
+ignore_missing_imports = true   # many packages lack full stubs
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+check_untyped_defs = true
+no_implicit_optional = true
+warn_redundant_casts = true
+warn_unused_ignores = true
+
+[[tool.mypy.overrides]]
+module = ["tests.*"]
+disallow_untyped_defs = false   # allow un-annotated test helpers
+
+# ---------------------------------------------------------------------------
+# Pytest
+# ---------------------------------------------------------------------------
+[tool.pytest.ini_options]
+asyncio_mode = "auto"           # pytest-asyncio 1.4.x default
+testpaths = ["tests"]
+addopts = [
+    "--tb=short",
+    "-q",
+]
+markers = [
+    "unit: pure unit tests, no infrastructure",
+    "integration: requires running Redis/PostgreSQL",
+    "e2e: full end-to-end scenario",
+    "security: security and isolation tests",
+    "contract: provider interface contract tests",
+]
+filterwarnings = [
+    "ignore::DeprecationWarning:pkg_resources",
+]
+
+# ---------------------------------------------------------------------------
+# Coverage
+# ---------------------------------------------------------------------------
+[tool.coverage.run]
+source = ["agent", "memory", "llm", "tools", "persistence", "core", "apps"]
+omit = ["tests/*", "scripts/*", "evaluation/*"]
+
+[tool.coverage.report]
+exclude_lines = [
+    "pragma: no cover",
+    "if TYPE_CHECKING:",
+    "raise NotImplementedError",
+    "@(abc\\.)?abstractmethod",
+]

@@ -1,0 +1,9 @@
+# Normalize line endings to LF in the repository for all text files.
+# This avoids noisy CRLF/LF churn between Windows and Linux/Docker.
+* text=auto eol=lf
+
+# Treat lock files and binaries appropriately.
+uv.lock text eol=lf
+*.png binary
+*.jpg binary
+*.rdb binary

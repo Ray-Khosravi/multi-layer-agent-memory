@@ -1,0 +1,57 @@
+# --- Secrets / local env -----------------------------------------------------
+.env
+.env.*
+!.env.example
+
+# --- Python ------------------------------------------------------------------
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+dist/
+*.egg-info/
+.eggs/
+
+# --- Virtual environments ----------------------------------------------------
+.venv/
+venv/
+env/
+
+# --- uv ----------------------------------------------------------------------
+# Keep uv.lock committed for reproducible installs; ignore the cache only.
+.uv_cache/
+
+# --- Test / coverage ---------------------------------------------------------
+.pytest_cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+
+# --- IDE ---------------------------------------------------------------------
+.idea/
+*.iml
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+
+# --- Logs / local runtime artifacts ------------------------------------------
+*.log
+
+# --- OS ----------------------------------------------------------------------
+.DS_Store
+Thumbs.db
+
+# --- Docker volumes (named volumes live in Docker, not here) -----------------
+# Nothing to ignore, but local dumps land here:
+*.rdb
+*.dump
+
+# --- Evaluation outputs (generated) ------------------------------------------
+evaluation/results/*.json
+evaluation/results/*.md
+!evaluation/results/.gitkeep

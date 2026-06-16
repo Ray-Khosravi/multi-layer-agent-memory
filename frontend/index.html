@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Memora — Memory Pipeline Visualizer</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo">🧠</span>
+      <div>
+        <h1>Memora</h1>
+        <p class="tagline">Three-layer agent memory — live pipeline</p>
+      </div>
+    </div>
+    <div id="system-badges" class="badges">
+      <span class="badge badge-muted">connecting…</span>
+    </div>
+  </header>
+
+  <main class="layout">
+    <!-- ============ CHAT ============ -->
+    <section class="chat-pane">
+      <div class="controls">
+        <label>
+          User
+          <input id="user-id" type="text" value="demo-user" spellcheck="false" />
+        </label>
+        <button id="new-convo" class="btn btn-ghost">New conversation</button>
+        <button id="reset-data" class="btn btn-danger" title="Delete this user's saved memory (Redis + Postgres)">🗑 Reset memory</button>
+        <span id="thread-label" class="thread-label">no thread</span>
+      </div>
+
+      <div id="chat-log" class="chat-log">
+        <div class="empty-hint">
+          Start a conversation. Try, in order:
+          <ol>
+            <li>“I always prefer aisle seats.”</li>
+            <li>“Plan a trip from Paris to Tokyo.”</li>
+            <li>“Actually, I prefer window seats now.”</li>
+          </ol>
+          Watch the right panel show what each memory layer does.
+        </div>
+      </div>
+
+      <form id="chat-form" class="chat-input">
+        <input id="message" type="text" placeholder="Type a message…" autocomplete="off" />
+        <button id="send" type="submit" class="btn btn-primary">Send</button>
+      </form>
+    </section>
+
+    <!-- ============ MEMORY PIPELINE ============ -->
+    <section class="pipeline-pane">
+      <div class="pipeline-head">
+        <h2>Memory pipeline</h2>
+        <span id="turn-status" class="turn-status">idle</span>
+      </div>
+
+      <div id="pipeline" class="pipeline">
+        <!-- Stage cards are rendered here per turn -->
+        <div class="empty-hint">Each message flows through these stages →</div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

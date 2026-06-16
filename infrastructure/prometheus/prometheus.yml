@@ -1,0 +1,12 @@
+# Prometheus scrape config (Phase 18).
+# Scrapes the API /metrics endpoint inside the compose network.
+
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: memora-api
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["api:8000"]
